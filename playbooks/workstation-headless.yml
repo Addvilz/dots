@@ -126,7 +126,7 @@
         state: latest
         user_install: false
       become: yes
-      tags: [ 'packages' , 'gem' ]
+      tags: [ 'packages' ]
 
     - name: Ensure pip3 packages
       pip:
@@ -136,6 +136,7 @@
       loop:
         - ansible # Yo dawg i herd you like Ansible so we put a Ansible in yo Ansible so you can automate while u automate
         - awscli
+      tags: [ 'packages' ]
 
     - name: Enable and start Docker-CE service
       service:
@@ -143,6 +144,7 @@
         state: started
         enabled: yes
       become: yes
+      tags: [ 'docker' ]
 
     - name: Enable and start libvirtd
       service:
@@ -150,8 +152,10 @@
         state: started
         enabled: yes
       become: yes
+      tags: [ 'libvirt' ]
 
     - meta: flush_handlers
+      tags: [ 'docker', 'libvirt' ]
 
     - name: Install oh-my-zsh for self
       script:
@@ -159,12 +163,24 @@
         chdir: '/home/{{host_username}}'
         creates: '/home/{{host_username}}/.oh-my-zsh'
       changed_when: false # ignore
+      tags: [ 'packages', 'shell' ]
+
+    - name: Install or update Docker Sandboxes for self
+      script:
+        cmd: '{{ dots_scripts_dir }}/docker-sandboxes-setup.sh'
+        chdir: '/home/{{host_username}}'
+      register: docker_sandboxes_install
+      changed_when: "'Docker Sandboxes installed or updated.' in docker_sandboxes_install.stdout_lines"
+      become: yes
+      become_user: '{{host_username}}'
+      tags: [ 'packages', 'docker-sandboxes' ]
 
     - name: Ensure group "docker" exists
       group:
         name: docker
         state: present
       become: yes
+      tags: [ 'users', 'shell', 'docker', 'ssh' ]
 
     - name: Configure '{{host_username}}' user settings (zsh, docker group)
       user:
@@ -177,6 +193,7 @@
         update_password: on_create # Do not reset password from ansible
       register: host_user_account
       become: yes
+      tags: [ 'users', 'shell', 'docker', 'ssh' ]
 
     - name: Enable lingering for '{{host_username}}'
       command:
@@ -186,6 +203,7 @@
           - '{{host_username}}'
         creates: '/var/lib/systemd/linger/{{host_username}}'
       become: yes
+      tags: [ 'users', 'ssh' ]
 
     - name: Ensure user systemd service directory exists
       file:
@@ -195,6 +213,7 @@
         owner: '{{host_username}}'
         group: '{{host_username}}'
       become: yes
+      tags: [ 'ssh' ]
 
     - name: Install user SSH agent service
       copy:
@@ -222,6 +241,7 @@
         group: '{{host_username}}'
       register: user_ssh_agent_unit
       become: yes
+      tags: [ 'ssh' ]
 
     - name: Enable and start user SSH agent service
       systemd_service:
@@ -234,6 +254,7 @@
       become_user: '{{host_username}}'
       environment:
         XDG_RUNTIME_DIR: "/run/user/{{ host_user_account.uid }}"
+      tags: [ 'ssh' ]
 
     - name: Ensure '/home/{{host_username}}/.ssh/' has correct permissions
       file:
@@ -243,6 +264,7 @@
         owner: '{{host_username}}'
         group: '{{host_username}}'
       become: yes
+      tags: [ 'ssh' ]
 
     - name: Locate all files in '/home/{{host_username}}/.ssh/'
       find:
@@ -250,6 +272,7 @@
         file_type: file
         patterns: "*"
       register: home_dot_ssh_files
+      tags: [ 'ssh' ]
 
     - name: Ensure all files in '/home/{{host_username}}/.ssh/' have correct permissions
       file:
@@ -261,6 +284,7 @@
       loop: '{{ home_dot_ssh_files.files }}'
       loop_control:
         label: '{{item.path}}'
+      tags: [ 'ssh' ]
 
     - name: Ensure TUIOS configuration directory exists
       file:
@@ -282,6 +306,51 @@
       become: yes
       tags: [ 'dots', 'tuios' ]
 
+    - name: Ensure micro configuration directory exists
+      file:
+        path: '/home/{{host_username}}/.config/micro'
+        state: directory
+        mode: '0700'
+        owner: '{{host_username}}'
+        group: '{{host_username}}'
+      become: yes
+      tags: [ 'dots', 'micro' ]
+
+    - name: Install Nord theme for micro
+      command:
+        cmd: 'micro -config-dir /home/{{host_username}}/.config/micro -plugin install nordcolors'
+        creates: '/home/{{host_username}}/.config/micro/plug/nordcolors'
+      become: yes
+      become_user: '{{host_username}}'
+      tags: [ 'dots', 'micro' ]
+
+    - name: Configure personal zsh
+      copy:
+        src: '{{ dots_files_dir }}/dots/zshrc.zsh'
+        dest: '/home/{{host_username}}/.zshrc'
+        mode: '0600'
+        owner: '{{host_username}}'
+        group: '{{host_username}}'
+      tags: [ 'dots', 'shell' ]
+
+    - name: Configure personal Git ignore rules
+      copy:
+        src: '{{ dots_files_dir }}/dots/gitignore'
+        dest: '/home/{{host_username}}/.gitignore'
+        mode: '0600'
+        owner: '{{host_username}}'
+        group: '{{host_username}}'
+      tags: [ 'dots', 'git' ]
+
+    - name: Configure micro
+      copy:
+        src: '{{ dots_files_dir }}/dots/micro.json'
+        dest: '/home/{{host_username}}/.config/micro/settings.json'
+        mode: '0600'
+        owner: '{{host_username}}'
+        group: '{{host_username}}'
+      tags: [ 'dots', 'micro' ]
+
     - name: Ensure personal dot files
       copy:
         src: '{{ dots_files_dir }}/{{item.src}}'
@@ -290,11 +359,9 @@
         owner: '{{host_username}}'
         group: '{{host_username}}'
       loop:
-        - { src: dots/zshrc.zsh, dest: '/home/{{host_username}}/.zshrc' }
         - { src: dots/tmux.conf, dest: '/home/{{host_username}}/.tmux.conf' }
         - { src: dots/editorconfig, dest: '/home/{{host_username}}/.editorconfig' }
         - { src: dots/wgetrc, dest: '/home/{{host_username}}/.wgetrc' }
-        - { src: dots/gitignore, dest: '/home/{{host_username}}/.gitignore' }
         - { src: dots/curlrc, dest: '/home/{{host_username}}/.curlrc' }
       tags: [ 'dots' ]
 
@@ -302,6 +369,7 @@
       stat:
         path: '/home/{{host_username}}/.gitconfig'
       register: home_gitconfig
+      tags: [ 'dots', 'git' ]
 
     - name: Ensure personal gitconfig exists
       template:
@@ -311,6 +379,7 @@
         owner: '{{host_username}}'
         group: '{{host_username}}'
       when: not home_gitconfig.stat.exists
+      tags: [ 'dots', 'git' ]
 
     - name: Ensure personal authorized keys
       template:
@@ -319,6 +388,7 @@
         mode: '0600'
         owner: '{{host_username}}'
         group: '{{host_username}}'
+      tags: [ 'ssh' ]
 
     - name: Ensure default directories in home
       file:
@@ -342,6 +412,7 @@
       tags: [ 'dir-structure' ]
 
     - meta: flush_handlers
+      tags: [ 'dots', 'ssh', 'dir-structure' ]
 
     - name: Ensure local sshd config exists with the right perms
       file:
@@ -399,6 +470,7 @@
       tags: [ 'firewall' ]
 
     - meta: flush_handlers
+      tags: [ 'sshd', 'firewall' ]
 
     - name: Allow basic services in firewall
       firewalld:

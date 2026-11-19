@@ -17,7 +17,7 @@
         update_cache: yes
         cache_valid_time: 3600
       become: yes
-      tags: [ 'packages' ]
+      tags: [ 'packages', 'repositories' ]
 
     - name: Install apt repository prerequisites
       apt:
@@ -102,6 +102,7 @@
         state: started
         enabled: yes
       become: yes
+      tags: [ 'docker' ]
 
     - name: Set default incoming firewall policy
       community.general.ufw:
@@ -184,7 +185,7 @@
         name: fontconfig
         state: present
       become: yes
-      tags: [ 'fonts' ]
+      tags: [ 'packages', 'fonts' ]
 
     - name: Ensure wallpaper directory exists
       file:
@@ -214,7 +215,7 @@
         owner: '{{host_username}}'
         group: '{{host_username}}'
       become: yes
-      tags: [ 'wallpaper' ]
+      tags: [ 'wallpaper', 'fonts' ]
 
     - name: Find existing PCManFM desktop configuration files
       find:
@@ -255,7 +256,7 @@
       stat:
         path: /etc/lightdm/pi-greeter.conf
       register: pi_greeter_config
-      tags: [ 'wallpaper' ]
+      tags: [ 'wallpaper', 'fonts' ]
 
     - name: Remove invalid top-level pi-greeter wallpaper
       replace:
@@ -264,7 +265,7 @@
         replace: ''
       when: pi_greeter_config.stat.exists
       become: yes
-      tags: [ 'wallpaper' ]
+      tags: [ 'wallpaper', 'fonts' ]
 
     - name: Configure pi-greeter wallpaper
       community.general.ini_file:
@@ -362,7 +363,7 @@
       stat:
         path: /usr/bin/lxterminal
       register: lxterminal_binary
-      tags: [ 'terminal', 'fonts' ]
+      tags: [ 'dots', 'terminal', 'fonts' ]
 
     - name: Ensure LXTerminal configuration directory exists
       file:
@@ -373,7 +374,7 @@
         group: '{{host_username}}'
       when: lxterminal_binary.stat.exists
       become: yes
-      tags: [ 'terminal', 'fonts' ]
+      tags: [ 'dots', 'terminal', 'fonts' ]
 
     - name: Configure LXTerminal fonts and colors
       community.general.ini_file:
@@ -407,7 +408,7 @@
         - { option: palette_color_15, value: '#ECEFF4' }
       when: lxterminal_binary.stat.exists
       become: yes
-      tags: [ 'terminal', 'fonts' ]
+      tags: [ 'dots', 'terminal', 'fonts' ]
 
     - name: Install oh-my-zsh for self
       script:
@@ -415,6 +416,7 @@
         chdir: '/home/{{host_username}}'
         creates: '/home/{{host_username}}/.oh-my-zsh'
       changed_when: false # ignore
+      tags: [ 'packages', 'shell' ]
 
     - name: Install oh-my-zsh for root
       script:
@@ -422,12 +424,14 @@
         creates: '/root/.oh-my-zsh'
       changed_when: false # ignore
       become: yes
+      tags: [ 'packages', 'shell' ]
 
     - name: Ensure group "docker" exists
       group:
         name: docker
         state: present
       become: yes
+      tags: [ 'users', 'shell', 'docker' ]
 
     - name: Configure '{{host_username}}' user settings (zsh, docker group)
       user:
@@ -439,12 +443,14 @@
         password: '*' # Initial password is none, account locked
         update_password: on_create # Do not reset password from ansible
       become: yes
+      tags: [ 'users', 'shell', 'docker' ]
 
     - name: Set root shell to zsh
       user:
         name: root
         shell: /bin/zsh
       become: yes
+      tags: [ 'users', 'shell' ]
 
     - name: Ensure '/home/{{host_username}}/.ssh/' has correct permissions
       file:
@@ -454,6 +460,7 @@
         owner: '{{host_username}}'
         group: '{{host_username}}'
       become: yes
+      tags: [ 'ssh' ]
 
     - name: Locate all files in '/home/{{host_username}}/.ssh/'
       find:
@@ -461,6 +468,7 @@
         file_type: file
         patterns: "*"
       register: home_dot_ssh_files
+      tags: [ 'ssh' ]
 
     - name: Ensure all files in '/home/{{host_username}}/.ssh/' have correct permissions
       file:
@@ -472,6 +480,52 @@
       loop: '{{ home_dot_ssh_files.files }}'
       loop_control:
         label: '{{item.path}}'
+      tags: [ 'ssh' ]
+
+    - name: Ensure micro configuration directory exists
+      file:
+        path: '/home/{{host_username}}/.config/micro'
+        state: directory
+        mode: '0700'
+        owner: '{{host_username}}'
+        group: '{{host_username}}'
+      become: yes
+      tags: [ 'dots', 'micro' ]
+
+    - name: Install Nord theme for micro
+      command:
+        cmd: 'micro -config-dir /home/{{host_username}}/.config/micro -plugin install nordcolors'
+        creates: '/home/{{host_username}}/.config/micro/plug/nordcolors'
+      become: yes
+      become_user: '{{host_username}}'
+      tags: [ 'dots', 'micro' ]
+
+    - name: Configure personal zsh
+      copy:
+        src: '{{ dots_files_dir }}/dots/zshrc.zsh'
+        dest: '/home/{{host_username}}/.zshrc'
+        mode: '0600'
+        owner: '{{host_username}}'
+        group: '{{host_username}}'
+      tags: [ 'dots', 'shell' ]
+
+    - name: Configure personal Git ignore rules
+      copy:
+        src: '{{ dots_files_dir }}/dots/gitignore'
+        dest: '/home/{{host_username}}/.gitignore'
+        mode: '0600'
+        owner: '{{host_username}}'
+        group: '{{host_username}}'
+      tags: [ 'dots', 'git' ]
+
+    - name: Configure micro
+      copy:
+        src: '{{ dots_files_dir }}/dots/micro.json'
+        dest: '/home/{{host_username}}/.config/micro/settings.json'
+        mode: '0600'
+        owner: '{{host_username}}'
+        group: '{{host_username}}'
+      tags: [ 'dots', 'micro' ]
 
     - name: Ensure personal dot files
       copy:
@@ -481,13 +535,21 @@
         owner: '{{host_username}}'
         group: '{{host_username}}'
       loop:
-        - { src: dots/zshrc.zsh, dest: '/home/{{host_username}}/.zshrc' }
         - { src: dots/tmux.conf, dest: '/home/{{host_username}}/.tmux.conf' }
         - { src: dots/editorconfig, dest: '/home/{{host_username}}/.editorconfig' }
         - { src: dots/wgetrc, dest: '/home/{{host_username}}/.wgetrc' }
-        - { src: dots/gitignore, dest: '/home/{{host_username}}/.gitignore' }
         - { src: dots/curlrc, dest: '/home/{{host_username}}/.curlrc' }
       tags: [ 'dots' ]
+
+    - name: Configure root zsh
+      copy:
+        src: '{{ dots_files_dir }}/dots/zshrc.zsh'
+        dest: '/root/.zshrc'
+        mode: '0600'
+        owner: root
+        group: root
+      become: yes
+      tags: [ 'dots', 'shell' ]
 
     - name: Ensure root dot files
       copy:
@@ -497,7 +559,6 @@
         owner: root
         group: root
       loop:
-        - { src: dots/zshrc.zsh, dest: '/root/.zshrc' }
         - { src: dots/editorconfig, dest: '/root/.editorconfig' }
         - { src: dots/wgetrc, dest: '/root/.wgetrc' }
         - { src: dots/curlrc, dest: '/root/.curlrc' }
@@ -508,6 +569,7 @@
       stat:
         path: '/home/{{host_username}}/.gitconfig'
       register: home_gitconfig
+      tags: [ 'dots', 'git' ]
 
     - name: Ensure personal gitconfig exists
       template:
@@ -517,6 +579,7 @@
         owner: '{{host_username}}'
         group: '{{host_username}}'
       when: not home_gitconfig.stat.exists
+      tags: [ 'dots', 'git' ]
 
     - name: Ensure personal authorized keys
       template:
@@ -525,6 +588,7 @@
         mode: '0600'
         owner: '{{host_username}}'
         group: '{{host_username}}'
+      tags: [ 'ssh' ]
 
     - name: Ensure default directories in home
       file:
